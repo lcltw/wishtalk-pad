@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>wishTalk 撥號鍵盤</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #ffffff);
+    --text: var(--tg-theme-text-color, #111111);
+    --hint: var(--tg-theme-hint-color, #8a8a8e);
+    --key: var(--tg-theme-secondary-bg-color, #eef0f3);
+    --go: #2fb344;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; overscroll-behavior: none; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", sans-serif;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+    padding: 8px 20px calc(18px + env(safe-area-inset-bottom));
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation;
+  }
+  #screen { flex: 1; width: 100%; max-width: 340px; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 84px; }
+  #number { font-size: 36px; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: 1px; text-align: center; overflow-wrap: anywhere; line-height: 1.15; min-height: 42px; }
+  #number.long { font-size: 26px; }
+  #hint { color: var(--hint); font-size: 15px; margin-top: 6px; min-height: 20px; text-align: center; }
+  #pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 22px; width: 100%; max-width: 300px; }
+  button { font: inherit; color: inherit; border: 0; padding: 0; margin: 0 auto; background: var(--key);
+    width: min(78px, 22vw); height: min(78px, 22vw); border-radius: 50%; font-size: 32px; line-height: 1;
+    display: flex; align-items: center; justify-content: center; transition: transform .08s, filter .08s; }
+  button.down { transform: scale(0.9); filter: brightness(0.8); }
+  #back { background: transparent; font-size: 26px; }
+  #go { background: var(--go); color: #fff; }
+  #go svg { width: 34px; height: 34px; fill: currentColor; }
+  #go.off { opacity: 0.35; }
+  #back.off { visibility: hidden; }
+</style>
+</head>
+<body>
+<div id="screen">
+  <div id="number" aria-live="polite"></div>
+  <div id="hint">按號碼，再按綠色鍵送出</div>
+</div>
+<div id="pad"></div>
+<script>
+  // 號碼只留在這個畫面裡，按綠色鍵才一次交給 wishTalk；這個網頁不連任何其他地方。
+  var tg = window.Telegram && window.Telegram.WebApp;
+  var MAX = 30;
+  var number = "";
+  var shown = document.getElementById("number");
+  var hint = document.getElementById("hint");
+  var pad = document.getElementById("pad");
+  var back, go, sent = false;
+
+  function buzz(kind) {
+    try { if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred(kind || "light"); } catch (e) {}
+  }
+  function render() {
+    shown.textContent = number;
+    shown.className = number.length > 14 ? "long" : "";
+    hint.textContent = number ? "" : "按號碼，再按綠色鍵送出";
+    go.className = number ? "" : "off";
+    back.className = number ? "" : "off";
+  }
+  function add(d) { if (number.length < MAX) { number += d; buzz(); render(); } }
+  function erase() { if (number) { number = number.slice(0, -1); buzz(); render(); } }
+  function send() {
+    if (!number || sent) return;
+    buzz("medium");
+    if (tg && tg.sendData && tg.initData !== undefined) {
+      sent = true;
+      hint.textContent = "送出中…";
+      tg.sendData(number);
+    } else {
+      hint.textContent = "請從 Telegram 的 wishTalk bot 打開這個鍵盤";
+    }
+  }
+  function key(html, id, onPress, onHold) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.innerHTML = html;
+    if (id) b.id = id;
+    var timer = null;
+    // 手指一碰到就反應，不等放開
+    b.addEventListener("pointerdown", function (e) {
+      e.preventDefault();
+      b.classList.add("down");
+      onPress();
+      if (onHold) timer = setTimeout(onHold, 550);
+    });
+    ["pointerup", "pointerleave", "pointercancel"].forEach(function (name) {
+      b.addEventListener(name, function () { b.classList.remove("down"); clearTimeout(timer); });
+    });
+    b.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+    pad.appendChild(b);
+    return b;
+  }
+  "123456789*0#".split("").forEach(function (d) { key(d, null, function () { add(d); }); });
+  var spacer = document.createElement("div"); pad.appendChild(spacer);
+  go = key('<svg viewBox="0 0 24 24" aria-label="送出"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg>', "go", send);
+  back = key("⌫", "back", erase, function () { number = ""; buzz("medium"); render(); });
+
+  // 接了實體鍵盤（電腦版 Telegram）也能用
+  document.addEventListener("keydown", function (e) {
+    if (/^[0-9*#]$/.test(e.key)) add(e.key);
+    else if (e.key === "Backspace") erase();
+    else if (e.key === "Enter") send();
+  });
+  document.addEventListener("paste", function (e) {
+    var text = (e.clipboardData || window.clipboardData).getData("text") || "";
+    number = (number + text.replace(/[^0-9*#]/g, "")).slice(0, MAX);
+    render();
+  });
+  if (tg) { try { tg.ready(); tg.expand(); if (tg.disableVerticalSwipes) tg.disableVerticalSwipes(); } catch (e) {} }
+  render();
+</script>
+</body>
+</html>
