@@ -35,6 +35,9 @@
   #go { background: var(--go); color: #fff; }
   #go svg { width: 34px; height: 34px; fill: currentColor; }
   #go.off { opacity: 0.35; }
+  #keys { background: var(--go); color: #fff; font-size: 17px; font-weight: 600; }
+  #keys.off { visibility: hidden; }
+  body.call #screen::before { content: "通話中"; color: #e5484d; font-size: 14px; font-weight: 600; margin-bottom: 6px; }
   #end { background: #e5484d; color: #fff; }
   #end svg { width: 34px; height: 34px; fill: currentColor; transform: rotate(135deg); }
   #back.off { visibility: hidden; }
@@ -43,7 +46,7 @@
 <body>
 <div id="screen">
   <div id="number" aria-live="polite"></div>
-  <div id="hint">按號碼再按綠色鍵送出・紅色鍵掛斷</div>
+  <div id="hint"></div>
 </div>
 <div id="pad"></div>
 <script>
@@ -54,7 +57,12 @@
   var shown = document.getElementById("number");
   var hint = document.getElementById("hint");
   var pad = document.getElementById("pad");
-  var back, go, sent = false;
+  var back, go, sendKeys, sent = false;
+  // 網址帶 call=1 表示現在在通話中：中間那顆是紅色掛斷，數字是送按鍵音
+  var inCall = /[?&]call=1(&|$)/.test(location.search);
+  var IDLE_HINT = "輸入號碼，按綠色鍵撥出";
+  var CALL_HINT = "要按語音選單：按數字，再按「送出」";
+  if (inCall) document.body.className = "call";
 
   function buzz(kind) {
     try { if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred(kind || "light"); } catch (e) {}
@@ -62,23 +70,20 @@
   function render() {
     shown.textContent = number;
     shown.className = number.length > 14 ? "long" : "";
-    hint.textContent = number ? "" : "按號碼再按綠色鍵送出・紅色鍵掛斷";
-    go.className = number ? "" : "off";
+    hint.textContent = number ? "" : (inCall ? CALL_HINT : IDLE_HINT);
+    if (go) go.className = number ? "" : "off";
+    if (sendKeys) sendKeys.className = number ? "" : "off";
     back.className = number ? "" : "off";
+  }
+  function give(text, saying) {
+    if (sent) return;
+    buzz("medium");
+    if (tg && tg.sendData && tg.initData !== undefined) { sent = true; hint.textContent = saying; tg.sendData(text); }
+    else { hint.textContent = "請從 Telegram 的 wishTalk bot 打開這個鍵盤"; }
   }
   function add(d) { if (number.length < MAX) { number += d; buzz(); render(); } }
   function erase() { if (number) { number = number.slice(0, -1); buzz(); render(); } }
-  function send() {
-    if (!number || sent) return;
-    buzz("medium");
-    if (tg && tg.sendData && tg.initData !== undefined) {
-      sent = true;
-      hint.textContent = "送出中…";
-      tg.sendData(number);
-    } else {
-      hint.textContent = "請從 Telegram 的 wishTalk bot 打開這個鍵盤";
-    }
-  }
+  function send() { if (number) give(number, inCall ? "送出中…" : "撥出中…"); }
   function key(html, id, onPress, onHold) {
     var b = document.createElement("button");
     b.type = "button";
@@ -101,14 +106,14 @@
   }
   "123456789*0#".split("").forEach(function (d) { key(d, null, function () { add(d); }); });
   var PHONE = '<path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/>';
-  // 紅色鍵：掛斷目前的通話（跟打「掛斷」一樣）
-  key('<svg viewBox="0 0 24 24" aria-label="掛斷">' + PHONE + '</svg>', "end", function () {
-    if (sent) return;
-    buzz("medium");
-    if (tg && tg.sendData && tg.initData !== undefined) { sent = true; hint.textContent = "掛斷中…"; tg.sendData("掛斷"); }
-    else { hint.textContent = "請從 Telegram 的 wishTalk bot 打開這個鍵盤"; }
-  });
-  go = key('<svg viewBox="0 0 24 24" aria-label="送出"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg>', "go", send);
+  // 最下面一排，中間永遠是「電話鍵」：待機時綠色撥出，通話中紅色掛斷
+  if (inCall) {
+    sendKeys = key("送出", "keys", send);
+    key('<svg viewBox="0 0 24 24" aria-label="掛斷">' + PHONE + '</svg>', "end", function () { give("掛斷", "掛斷中…"); });
+  } else {
+    pad.appendChild(document.createElement("div"));
+    go = key('<svg viewBox="0 0 24 24" aria-label="撥出">' + PHONE + '</svg>', "go", send);
+  }
   back = key("⌫", "back", erase, function () { number = ""; buzz("medium"); render(); });
 
   // 接了實體鍵盤（電腦版 Telegram）也能用
